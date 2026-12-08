@@ -449,30 +449,37 @@
   /* ================= TEGELKROSSEN ================= */
   MT.arcade({
     id: 'tegel', title: 'Tegelkrossen', icon: '🧱',
-    intro: 'Studsa bollen mot tegelstenen som har rätt svar. Bara rätt sten går sönder. Tappa inte bollen!',
+    intro: 'Krossa stenarna med bollen. Träffa stenen med rätt svar så får du många poäng. Fånga sedan bollen så kommer en ny fråga. Tappa inte bollen!',
     controls: ['<kbd>←</kbd> <kbd>→</kbd> eller musen flyttar racket', '<kbd>Mellanslag</kbd> skjut iväg bollen'],
     create: function (api) {
-      var pad = { x: W / 2, y: H - 30, w: 130 }, ball, bricks = [], q, qT = 0, level = 0;
-      var COLS = 6, ROWS = 3, BW = 112, BH = 46, GAP = 12, X0 = (W - (COLS * BW + (COLS - 1) * GAP)) / 2, Y0 = HUD + 34;
+      // Vanliga stenar ger lite poäng. Sifferstenar: rätt svar ger mycket poäng, fel svar studsar bara.
+      // Efter en rätt träff ska bollen fångas med racket – då kommer nästa fråga och man skjuter när man är redo.
+      var pad = { x: W / 2, y: H - 62, w: 130 }, ball, bricks = [], q = null, qT = 0, level = 0, catching = false;
+      var COLS = 8, ROWS = 3, NUMS = 6, BW = 84, BH = 38, GAP = 8, X0 = (W - (COLS * BW + (COLS - 1) * GAP)) / 2, Y0 = HUD + 26;
+      var PLAIN = '#C9D3E6';
       function stick() { ball = { x: pad.x, y: pad.y - 22, vx: 0, vy: 0, r: 10, stuck: true }; }
       function newLevel() {
-        level++; api.level = level;
-        bricks = MT.drawQs(api.op, api.tables, COLS * ROWS).map(function (f, i) {
-          return { q: f, col: i % COLS, row: Math.floor(i / COLS), x: X0 + (i % COLS) * (BW + GAP), y: Y0 + Math.floor(i / COLS) * (BH + GAP), alive: true, shake: 0, cracks: 0 };
-        });
+        level++; api.level = level; catching = false;
+        // sifferstenar i olika kolumner, så att det alltid finns en väg underifrån (vanliga stenar går att krossa)
+        var facts = distinctFacts(api, NUMS), cols = MT.shuffle(Array.from({ length: COLS }, function (_, i) { return i; }));
+        var at = {};
+        facts.forEach(function (f, i) { at[Math.floor(Math.random() * ROWS) + ':' + cols[i]] = f; });
+        bricks = [];
+        for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) {
+          bricks.push({ q: at[r + ':' + c] || null, col: c, row: r, x: X0 + c * (BW + GAP), y: Y0 + r * (BH + GAP), alive: true, shake: 0 });
+        }
         stick(); pick();
       }
       function pick() {
-        var alive = bricks.filter(function (b) { return b.alive; });
-        if (!alive.length) { api.score += 50 * level; api.flash('Bana klar! +' + 50 * level, GREEN); MT.beep('win'); newLevel(); return; }
-        // fråga bara efter stenar som bollen kan nå underifrån
-        var free = alive.filter(function (b) { return !alive.some(function (o) { return o.col === b.col && o.row > b.row; }); });
-        q = MT.pick(free).q; api.question = q.text + ' = ?'; qT = 0;
+        var alive = bricks.filter(function (b) { return b.alive && b.q; });
+        // helst en sten som bollen når direkt underifrån
+        var free = alive.filter(function (b) { return !bricks.some(function (o) { return o.alive && o.col === b.col && o.row > b.row; }); });
+        q = MT.pick(free.length ? free : alive).q; api.question = q.text + ' = ?'; qT = 0; catching = false;
       }
-      function speed() { return 330 + level * 35; }
+      function speed() { return Math.min(320, 215 + level * 15); }
       newLevel();
       return {
-        dbg: function () { return { bricks: bricks, q: q, ball: ball, BW: BW, BH: BH }; },
+        dbg: function () { return { bricks: bricks, q: q, ball: ball, BW: BW, BH: BH, catching: catching, pad: pad }; },
         update: function (dt, inp) {
           qT += dt;
           var mv = (inp.down.Right ? 1 : 0) - (inp.down.Left ? 1 : 0);
@@ -495,6 +502,10 @@
             if (ball.y < HUD + ball.r) { ball.y = HUD + ball.r; ball.vy = Math.abs(ball.vy); }
             // racket
             if (ball.vy > 0 && ball.y + ball.r >= pad.y - 8 && ball.y < pad.y + 10 && Math.abs(ball.x - pad.x) < pad.w / 2 + ball.r) {
+              if (catching) {
+                // denkpaus: bollen stannar på racket och nästa fråga visas
+                stick(); pick(); MT.beep('jump'); return;
+              }
               var off = (ball.x - pad.x) / (pad.w / 2), ang = -Math.PI / 2 + off * 1.05, sp = speed();
               ball.vx = Math.cos(ang) * sp; ball.vy = Math.sin(ang) * sp; ball.y = pad.y - 8 - ball.r;
             }
@@ -506,39 +517,53 @@
               if (dx * dx + dy * dy > ball.r * ball.r) continue;
               if (Math.abs(dx) > Math.abs(dy)) ball.vx = dx > 0 ? Math.abs(ball.vx) : -Math.abs(ball.vx);
               else ball.vy = dy > 0 ? Math.abs(ball.vy) : -Math.abs(ball.vy);
-              if (b.q.ans === q.ans) {
-                b.alive = false; api.score += 10 * level; MT.beep('ok');
-                api.burst(b.x + BW / 2, b.y + BH / 2, col(b.q), 18); api.flash('+' + 10 * level, GREEN, b.x + BW / 2, b.y);
-                pick();
-              } else {
-                // fel sten: spricker, och går sönder efter två träffar (utan poäng) så att vägen blir fri
-                b.shake = .3; b.cracks++; MT.beep('boom');
-                if (b.cracks >= 2) {
-                  b.alive = false; api.burst(b.x + BW / 2, b.y + BH / 2, '#9AA3BD', 10);
-                  if (!bricks.some(function (o) { return o.alive && o.q.ans === q.ans; })) pick();
-                  else if (!bricks.some(function (o) { return o.alive; })) pick();
+              if (!b.q) {
+                // vanlig sten
+                b.alive = false; api.score += 2; MT.beep('shoot');
+                api.burst(b.x + BW / 2, b.y + BH / 2, '#9AA3BD', 8);
+              } else if (q && b.q.ans === q.ans) {
+                b.alive = false; api.score += 20 * level; MT.beep('ok');
+                api.burst(b.x + BW / 2, b.y + BH / 2, col(b.q), 22); api.flash('Rätt! +' + 20 * level, GREEN, b.x + BW / 2, b.y + BH + 20);
+                if (!bricks.some(function (o) { return o.alive && o.q; })) {
+                  api.score += 50 * level; api.flash('Bana klar! +' + 50 * level, GREEN); MT.beep('win'); newLevel(); return;
                 }
+                q = null; api.question = ''; catching = true;
+              } else {
+                // fel siffersten (eller ingen fråga just nu): studsar bara
+                b.shake = .3; MT.beep('boom');
               }
               break;
             }
           }
-          if (ball.y > H + 20) { api.loseLife('Bollen försvann!'); if (!api.over) stick(); }
+          if (ball.y > H + 20) { api.loseLife('Bollen försvann!'); if (!api.over) { stick(); if (!q) pick(); } }
         },
         draw: function (g) {
-          var glow = qT > 15 && Math.floor(qT * 3) % 2 === 0; // tips efter 15 sekunder
+          var glow = q && qT > 15 && Math.floor(qT * 3) % 2 === 0; // tips efter 15 sekunder
           bricks.forEach(function (b) {
             if (!b.alive) return;
-            var sx = b.shake > 0 ? Math.sin(b.shake * 60) * 3 : 0, isAns = b.q.ans === q.ans;
-            g.fillStyle = glow && isAns ? MARK : col(b.q);
-            rr(g, b.x + sx, b.y, BW, BH, 8); g.fill(); g.lineWidth = 2.5; g.strokeStyle = INK; g.stroke();
-            g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2; g.beginPath(); g.moveTo(b.x + sx + 8, b.y + 8); g.lineTo(b.x + sx + BW - 8, b.y + 8); g.stroke();
-            if (b.cracks) { g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.moveTo(b.x + sx + 18, b.y + 4); g.lineTo(b.x + sx + 30, b.y + 20); g.lineTo(b.x + sx + 22, b.y + 30); g.lineTo(b.x + sx + 34, b.y + BH - 4); g.stroke(); }
-            text(g, String(b.q.ans), b.x + sx + BW / 2, b.y + BH / 2 + 2, 24, glow && isAns ? INK : onCol(b.q), 'center', 700);
+            var sx = b.shake > 0 ? Math.sin(b.shake * 60) * 3 : 0;
+            if (!b.q) {
+              g.fillStyle = PLAIN; rr(g, b.x + sx, b.y, BW, BH, 6); g.fill(); g.lineWidth = 2; g.strokeStyle = '#8E9BBA'; g.stroke();
+              g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 2; g.beginPath(); g.moveTo(b.x + sx + 8, b.y + 7); g.lineTo(b.x + sx + BW - 8, b.y + 7); g.stroke();
+              return;
+            }
+            var isAns = glow && b.q.ans === q.ans;
+            g.fillStyle = isAns ? MARK : col(b.q);
+            rr(g, b.x + sx, b.y, BW, BH, 8); g.fill(); g.lineWidth = 3; g.strokeStyle = INK; g.stroke();
+            g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2; g.beginPath(); g.moveTo(b.x + sx + 8, b.y + 7); g.lineTo(b.x + sx + BW - 8, b.y + 7); g.stroke();
+            text(g, String(b.q.ans), b.x + sx + BW / 2, b.y + BH / 2 + 2, 24, isAns ? INK : onCol(b.q), 'center', 700);
           });
           g.fillStyle = INK; rr(g, pad.x - pad.w / 2, pad.y - 8, pad.w, 16, 8); g.fill();
           g.fillStyle = MARK; rr(g, pad.x - pad.w / 2 + 6, pad.y - 4, pad.w - 12, 6, 3); g.fill();
+          // frågan följer med under racket, där blicken redan är
+          var label = q ? q.text + ' = ?' : 'Fånga bollen!';
+          g.font = '700 ' + (q ? 26 : 20) + 'px Fredoka, sans-serif';
+          var lw = Math.max(120, g.measureText(label).width + 30), lx = Math.max(lw / 2 + 4, Math.min(W - lw / 2 - 4, pad.x));
+          g.fillStyle = q ? MARK : '#fff'; rr(g, lx - lw / 2, pad.y + 14, lw, 38, 10); g.fill();
+          g.lineWidth = 2.5; g.strokeStyle = INK; g.stroke();
+          text(g, label, lx, pad.y + 34, q ? 26 : 20, INK, 'center', 700);
           g.fillStyle = '#fff'; g.beginPath(); g.arc(ball.x, ball.y, ball.r, 0, 7); g.fill(); g.lineWidth = 3; g.strokeStyle = INK; g.stroke();
-          if (ball.stuck) text(g, 'Tryck mellanslag', W / 2, H - 70, 20, '#4B5784', 'center', 500);
+          if (ball.stuck) text(g, 'Räkna i lugn och ro – tryck sedan mellanslag', W / 2, pad.y - 90, 20, '#4B5784', 'center', 500);
         }
       };
     }

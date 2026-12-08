@@ -16,7 +16,7 @@
       '<div class="big-links four game-cards">' +
       card('#/spel/rymd', '🚀', 'Rymdkanonen', 'Skjut rymdskeppet som har rätt svar.') +
       card('#/spel/ormen', '🐛', 'Sifferormen', 'Styr ormen till rätt tal så växer den.') +
-      card('#/spel/tegel', '🧱', 'Tegelkrossen', 'Studsa bollen på stenen med rätt svar.') +
+      card('#/spel/tegel', '🧱', 'Tegelkrossen', 'Krossa stenar – rätt svar ger extra poäng.') +
       card('#/spel/an', '⛵', 'Över ån', 'Hoppa på båten med rätt svar och ta dig över.') +
       '</div>';
     function card(h, i, t, p) { return '<a class="big-link" href="' + h + '"><span class="icon" aria-hidden="true">' + i + '</span><span><h3>' + t + '</h3><p>' + p + '</p></span></a>'; }
