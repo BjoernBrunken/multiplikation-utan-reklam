@@ -1,6 +1,6 @@
 /* Tabellträning – Copyright (C) 2026 Björn Brunken – GPL-3.0-or-later, se LICENSE */
 /* Service worker: sparar alla filer så att appen fungerar offline (bara via http/https). */
-var CACHE = 'tabelltraning-v3';
+var CACHE = 'tabelltraning-v4';
 var FILES = [
   './', 'index.html', 'manifest.json', 'icon.svg', 'css/style.css',
   'js/core.js', 'js/learn.js', 'js/profiles.js', 'js/home.js', 'js/practice.js',
